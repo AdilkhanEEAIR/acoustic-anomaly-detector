@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acoustic Anomaly Detector</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --muted: #8b949e;
+    --green: #3fb950; --red: #f85149; --amber: #d29922; --blue: #58a6ff; --idle: #6e7681;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  button { font: inherit; color: var(--text); background: #21262d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--blue); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; }
+  button.on { background: #1a7f37; border-color: #1a7f37; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .status { grid-column: span 7; display: flex; align-items: center; gap: 20px; min-height: 150px; border-left: 6px solid var(--idle); }
+  .status.normal { border-left-color: var(--green); }
+  .status.fault { border-left-color: var(--red); }
+  .state { font-size: 44px; font-weight: 700; letter-spacing: .5px; line-height: 1.1; }
+  .status.normal .state { color: var(--green); }
+  .status.fault .state { color: var(--red); }
+  .leds { display: flex; gap: 14px; margin-left: auto; }
+  .led { width: 34px; height: 34px; border-radius: 50%; background: #21262d; border: 2px solid var(--line); }
+  .led.green.lit { background: var(--green); box-shadow: 0 0 18px var(--green); }
+  .led.red.lit { background: var(--red); box-shadow: 0 0 18px var(--red); }
+  .led-label { font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; }
+  .controls { grid-column: span 5; }
+  .controls h2, .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .row button { padding: 6px 10px; min-width: 38px; }
+  .stat { grid-column: span 3; }
+  .stat .v { font: 600 26px/1.2 ui-monospace, Consolas, monospace; }
+  .stat .u { font-size: 13px; color: var(--muted); font-weight: 400; }
+  .stat .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .stat .note.warn { color: var(--amber); }
+  .bar { height: 6px; background: #21262d; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--blue); }
+  .chart { grid-column: span 6; }
+  .chart .head { display: flex; justify-content: space-between; align-items: baseline; }
+  .chart .last { font: 600 18px ui-monospace, Consolas, monospace; }
+  canvas { width: 100%; height: 110px; display: block; margin-top: 6px; }
+  .timeline { grid-column: span 12; }
+  #strip { display: flex; gap: 2px; height: 26px; }
+  #strip i { flex: 1; border-radius: 2px; background: #21262d; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  #msg { color: var(--amber); font-size: 13px; min-height: 18px; margin-bottom: 10px; }
+  @media (max-width: 760px) {
+    .status, .controls, .chart, .timeline { grid-column: span 12; }
+    .stat { grid-column: span 6; }
+    .state { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Edge AI Acoustic Anomaly Detector</h1>
+      <div class="sub">ATmega328P, quantized decision tree. The chip makes the decision, this page only shows it.</div>
+    </div>
+    <button id="connect" class="primary">Connect board</button>
+  </header>
+  <div id="msg"></div>
+
+  <div class="grid">
+    <section id="status" class="card status">
+      <div>
+        <div class="sub" id="statusSub">Not connected</div>
+        <div class="state" id="state">-</div>
+        <div class="sub" id="classLine">&nbsp;</div>
+      </div>
+      <div class="leds">
+        <div><div id="ledG" class="led green"></div><div class="led-label">D8</div></div>
+        <div><div id="ledR" class="led red"></div><div class="led-label">D9</div></div>
+      </div>
+    </section>
+
+    <section class="card controls">
+      <h2>Fan</h2>
+      <div class="row">
+        <button id="fan" disabled>Fan: off</button>
+        <button id="detect" disabled>Detector LEDs</button>
+      </div>
+      <h2>Speed</h2>
+      <div class="row" id="speeds"></div>
+    </section>
+
+    <section class="card stat"><h2>Integer tree</h2><div class="v"><span id="tInt">-</span> <span class="u">us</span></div><div class="note">one decision on the chip</div></section>
+    <section class="card stat"><h2>Float tree</h2><div class="v"><span id="tFloat">-</span> <span class="u">us</span></div><div class="note" id="speedup">same tree with float math</div></section>
+    <section class="card stat"><h2>Features</h2><div class="v"><span id="tFeat">-</span> <span class="u">us</span></div><div class="note">per 2048 samples window</div></section>
+    <section class="card stat"><h2>Sampling ISR</h2><div class="v"><span id="tIsr">-</span> <span class="u">us</span></div><div class="bar"><i id="isrBar"></i></div><div class="note" id="isrNote">of 250 us between samples</div></section>
+
+    <section class="card chart"><div class="head"><h2>RMS (loudness)</h2><span class="last" id="v_rms">-</span></div><canvas id="c_rms"></canvas></section>
+    <section class="card chart"><div class="head"><h2>Zero crossings</h2><span class="last" id="v_zcr">-</span></div><canvas id="c_zcr"></canvas></section>
+    <section class="card chart"><div class="head"><h2>Crest factor x100</h2><span class="last" id="v_crest_x100">-</span></div><canvas id="c_crest_x100"></canvas></section>
+    <section class="card chart"><div class="head"><h2>Diff RMS</h2><span class="last" id="v_diff_rms">-</span></div><canvas id="c_diff_rms"></canvas></section>
+
+    <section class="card timeline">
+      <h2>Last decisions (one cell = 0.51 s)</h2>
+      <div id="strip"></div>
+      <div class="legend">
+        <span><b style="background:var(--green)"></b>normal</span>
+        <span><b style="background:var(--red)"></b>fault</span>
+        <span><b style="background:var(--idle)"></b>fan off</span>
+        <span id="meanNote">mean level: -</span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const HISTORY = 120;
+const STRIP = 80;
+const TICK_US = 0.5;
+const SAMPLE_PERIOD_US = 250;
+const MEAN_MIN = 200, MEAN_MAX = 320;
+const NO_CLASS = 255;
+const LED_STREAK = 2;
+const CHARTS = ["rms", "zcr", "crest_x100", "diff_rms"];
+const DEFAULT_COLUMNS = "window,mean,rms,p2p,crest_x100,zcr,mad,diff_rms,fan,pred,feat_ticks,inf_ticks,inff_ticks,isr_ticks".split(",");
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  port: null, reader: null, writer: null, columns: DEFAULT_COLUMNS, classes: [],
+  history: Object.fromEntries(CHARTS.map((k) => [k, []])), decisions: [],
+  fan: 0, ledCandidate: "idle", ledStreak: 0, detect: true,
+};
+
+function kindOf(pred) {
+  const name = state.classes[pred];
+  if (pred === NO_CLASS || name === undefined) return "none";
+  if (name === "normal") return "normal";
+  if (name === "off") return "idle";
+  return "fault";
+}
+
+function drawChart(key) {
+  const canvas = $("c_" + key);
+  const data = state.history[key];
+  const ratio = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * ratio; canvas.height = h * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = "#30363d";
+  ctx.beginPath(); ctx.moveTo(0, h - 0.5); ctx.lineTo(w, h - 0.5); ctx.stroke();
+  if (data.length < 2) return;
+  const lo = Math.min(...data), hi = Math.max(...data);
+  const span = hi - lo || 1;
+  ctx.strokeStyle = "#58a6ff"; ctx.lineWidth = 2; ctx.lineJoin = "round";
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = 40 + (i / (HISTORY - 1)) * (w - 44);
+    const y = h - 6 - ((v - lo) / span) * (h - 12);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = "#8b949e"; ctx.font = "11px ui-monospace, Consolas, monospace";
+  ctx.fillText(String(hi), 4, 12); ctx.fillText(String(lo), 4, h - 6);
+}
+
+function drawStrip() {
+  const strip = $("strip");
+  strip.innerHTML = "";
+  const colors = { normal: "var(--green)", fault: "var(--red)", idle: "var(--idle)", none: "#21262d" };
+  for (let i = 0; i < STRIP; i++) {
+    const cell = document.createElement("i");
+    const kind = state.decisions[state.decisions.length - STRIP + i];
+    if (kind) cell.style.background = colors[kind];
+    strip.appendChild(cell);
+  }
+}
+
+function updateLeds(kind) {
+  if (kind === state.ledCandidate) state.ledStreak++; else { state.ledCandidate = kind; state.ledStreak = 1; }
+  if (!state.detect || kind === "none") {
+    $("ledG").classList.remove("lit"); $("ledR").classList.remove("lit");
+    return;
+  }
+  if (state.ledStreak >= LED_STREAK) {
+    $("ledG").classList.toggle("lit", kind === "normal");
+    $("ledR").classList.toggle("lit", kind === "fault");
+  }
+}
+
+function us(ticks) { return (ticks * TICK_US).toFixed(1); }
+
+function showRow(row) {
+  const kind = kindOf(row.pred);
+  const name = state.classes[row.pred];
+  const box = $("status");
+  box.classList.toggle("normal", kind === "normal");
+  box.classList.toggle("fault", kind === "fault");
+  $("statusSub").textContent = "Window " + row.window + ", decided on the chip";
+  if (kind === "none") {
+    $("state").textContent = "NO MODEL";
+    $("classLine").textContent = "The board only records features. Train the model and upload the firmware.";
+  } else {
+    $("state").textContent = kind === "normal" ? "NORMAL" : kind === "idle" ? "FAN OFF" : "FAULT";
+    $("classLine").textContent = "class: " + name;
+  }
+  updateLeds(kind);
+
+  state.fan = row.fan;
+  $("fan").textContent = "Fan: " + (row.fan ? "on" : "off");
+  $("fan").classList.toggle("on", !!row.fan);
+
+  if ("inf_ticks" in row) {
+    $("tInt").textContent = us(row.inf_ticks);
+    $("tFloat").textContent = row.inff_ticks ? us(row.inff_ticks) : "-";
+    $("tFeat").textContent = us(row.feat_ticks);
+    $("tIsr").textContent = us(row.isr_ticks);
+    const share = Math.min(100, (row.isr_ticks * TICK_US / SAMPLE_PERIOD_US) * 100);
+    $("isrBar").style.width = share + "%";
+    $("isrNote").textContent = share.toFixed(0) + "% of 250 us between samples";
+    if (row.inff_ticks && row.inf_ticks) {
+      $("speedup").textContent = "integer tree is " + (row.inff_ticks / row.inf_ticks).toFixed(1) + "x faster";
+    }
+  }
+
+  const meanBad = row.mean < MEAN_MIN || row.mean > MEAN_MAX;
+  $("meanNote").textContent = "mean level: " + row.mean + (meanBad ? " (check the microphone contact)" : "");
+  $("meanNote").style.color = meanBad ? "var(--amber)" : "";
+
+  for (const key of CHARTS) {
+    const list = state.history[key];
+    list.push(row[key]);
+    if (list.length > HISTORY) list.shift();
+    $("v_" + key).textContent = row[key];
+    drawChart(key);
+  }
+  state.decisions.push(kind);
+  if (state.decisions.length > STRIP) state.decisions.shift();
+  drawStrip();
+}
+
+function handleLine(line) {
+  line = line.trim();
+  if (!line) return;
+  if (line.startsWith("# classes=")) {
+    const names = line.slice(10).split(",");
+    state.classes = names[0] === "none" ? [] : names;
+    return;
+  }
+  if (line.startsWith("#")) return;
+  if (line.startsWith("window,")) { state.columns = line.split(","); return; }
+  const parts = line.split(",");
+  if (parts.length !== state.columns.length || parts.some((p) => !/^\d+$/.test(p))) return;
+  const row = {};
+  state.columns.forEach((c, i) => { row[c] = Number(parts[i]); });
+  showRow(row);
+}
+
+async function send(text) {
+  if (!state.writer) return;
+  await state.writer.write(new TextEncoder().encode(text));
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { value, done } = await state.reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      lines.forEach(handleLine);
+    }
+  } catch (err) {
+    $("msg").textContent = "Connection lost: " + err.message;
+  }
+  setConnected(false);
+}
+
+function setConnected(on) {
+  $("connect").textContent = on ? "Disconnect" : "Connect board";
+  $("connect").classList.toggle("primary", !on);
+  document.querySelectorAll(".controls button").forEach((b) => { b.disabled = !on; });
+  if (!on) $("statusSub").textContent = "Not connected";
+}
+
+async function connect() {
+  $("msg").textContent = "";
+  try {
+    state.port = await navigator.serial.requestPort();
+    await state.port.open({ baudRate: 115200 });
+  } catch (err) {
+    $("msg").textContent = "Cannot open the port: " + err.message + ". Close Serial Monitor and Python scripts first.";
+    return;
+  }
+  state.reader = state.port.readable.getReader();
+  state.writer = state.port.writable.getWriter();
+  setConnected(true);
+  $("statusSub").textContent = "Connected, waiting for the first window";
+  readLoop();
+  setTimeout(() => send("?"), 2200);
+}
+
+async function disconnect() {
+  try {
+    await state.reader.cancel();
+    state.reader.releaseLock();
+    state.writer.releaseLock();
+    await state.port.close();
+  } catch (err) {
+    $("msg").textContent = err.message;
+  }
+  state.reader = state.writer = state.port = null;
+  setConnected(false);
+}
+
+function init() {
+  const speeds = $("speeds");
+  for (let i = 1; i <= 10; i++) {
+    const b = document.createElement("button");
+    b.textContent = i * 10 + "%";
+    b.disabled = true;
+    b.addEventListener("click", () => send(String(i % 10)));
+    speeds.appendChild(b);
+  }
+  $("fan").addEventListener("click", () => send("f"));
+  $("detect").addEventListener("click", () => {
+    state.detect = !state.detect;
+    state.ledStreak = 0;
+    $("detect").classList.toggle("on", state.detect);
+    send("d");
+  });
+  $("detect").classList.add("on");
+  $("connect").addEventListener("click", () => (state.port ? disconnect() : connect()));
+  if (!("serial" in navigator)) {
+    $("connect").disabled = true;
+    $("msg").textContent = "This browser has no Web Serial. Open the page in Chrome or Edge on a computer.";
+  }
+  drawStrip();
+  CHARTS.forEach(drawChart);
+  window.addEventListener("resize", () => CHARTS.forEach(drawChart));
+}
+
+init();
+</script>
+</body>
+</html>
