@@ -1,0 +1,27 @@
+{
+  "windows": 472,
+  "accuracy": 0.9449,
+  "timing_us": {
+    "feat_ticks": {
+      "min": 120.0,
+      "median": 122.5,
+      "max": 126.0
+    },
+    "inf_ticks": {
+      "min": 2.0,
+      "median": 2.5,
+      "max": 3.0
+    },
+    "inff_ticks": {
+      "min": 32.0,
+      "median": 42.5,
+      "max": 44.5
+    },
+    "isr_ticks": {
+      "min": 35.0,
+      "median": 35.5,
+      "max": 36.5
+    }
+  },
+  "chip_equals_python": "472/472"
+}
